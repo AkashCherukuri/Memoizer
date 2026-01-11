@@ -1,98 +1,261 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
-
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
+import React, { useState, useEffect } from 'react';
+import { StyleSheet, ScrollView, TouchableOpacity, View, ActivityIndicator, Platform } from 'react-native';
+import Voice from '@react-native-voice/voice';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+
+interface Memo {
+  id: string;
+  text: string;
+  timestamp: Date;
+}
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const [isRecording, setIsRecording] = useState(false);
+  const [memos, setMemos] = useState<Memo[]>([]);
+  const [currentText, setCurrentText] = useState('');
+  const [isInitializing, setIsInitializing] = useState(true);
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
+  useEffect(() => {
+    // Initialize voice recognition
+    Voice.onSpeechStart = () => {
+      setIsRecording(true);
+      setCurrentText('');
+    };
+
+    Voice.onSpeechRecognized = () => {
+      // Speech was recognized
+    };
+
+    Voice.onSpeechPartialResults = (e) => {
+      // Update current text during recording for live feedback
+      if (e.value && e.value.length > 0) {
+        setCurrentText(e.value[0]);
+      }
+    };
+
+    Voice.onSpeechEnd = () => {
+      setIsRecording(false);
+    };
+
+    Voice.onSpeechError = (e) => {
+      console.error('Speech recognition error:', e);
+      setIsRecording(false);
+    };
+
+    Voice.onSpeechResults = (e) => {
+      // Final results - add memo when transcription is complete
+      if (e.value && e.value.length > 0) {
+        const transcribedText = e.value[0];
+        if (transcribedText.trim().length > 0) {
+          const newMemo: Memo = {
+            id: Date.now().toString(),
+            text: transcribedText,
+            timestamp: new Date(),
+          };
+          setMemos((prevMemos) => [...prevMemos, newMemo]);
+        }
+      }
+      setCurrentText('');
+    };
+
+    // Check if voice recognition is available
+    Voice.isAvailable()
+      .then((available) => {
+        setIsInitializing(false);
+        if (!available) {
+          console.warn('Speech recognition is not available');
+        }
+      })
+      .catch((err) => {
+        console.error('Error checking voice availability:', err);
+        setIsInitializing(false);
+      });
+
+    return () => {
+      Voice.destroy().then(Voice.removeAllListeners);
+    };
+  }, []);
+
+  const startRecording = async () => {
+    try {
+      await Voice.start('en-US');
+      setCurrentText('');
+    } catch (error) {
+      console.error('Error starting voice recognition:', error);
+    }
+  };
+
+  const stopRecording = async () => {
+    try {
+      await Voice.stop();
+    } catch (error) {
+      console.error('Error stopping voice recognition:', error);
+    }
+  };
+
+  const handleRecordPress = () => {
+    if (isRecording) {
+      stopRecording();
+    } else {
+      startRecording();
+    }
+  };
+
+  if (isInitializing) {
+    return (
+      <ThemedView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" />
+          <ThemedText style={styles.loadingText}>Initializing...</ThemedText>
+        </View>
       </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+    );
+  }
+
+  return (
+    <ThemedView style={styles.container}>
+      <View style={styles.header}>
+        <ThemedText type="title" style={styles.title}>Memoizer</ThemedText>
+        <TouchableOpacity
+          style={[styles.recordButton, isRecording && styles.recordButtonActive]}
+          onPress={handleRecordPress}
+          activeOpacity={0.8}
+        >
+          {isRecording ? (
+            <ThemedView style={styles.recordButtonInner}>
+              <ThemedText style={styles.recordButtonText}>Stop</ThemedText>
+            </ThemedView>
+          ) : (
+            <ThemedView style={styles.recordButtonInner}>
+              <ThemedText style={styles.recordButtonText}>Record</ThemedText>
+            </ThemedView>
+          )}
+        </TouchableOpacity>
+        {isRecording && (
+          <ThemedText style={styles.recordingIndicator}>Recording...</ThemedText>
+        )}
+      </View>
+
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={true}
+      >
+        {memos.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <ThemedText style={styles.emptyText}>
+              No memos yet. Tap the Record button to start recording your first memo.
+            </ThemedText>
+          </View>
+        ) : (
+          memos.map((memo) => (
+            <ThemedView key={memo.id} style={styles.memoCard}>
+              <ThemedText style={styles.memoText}>{memo.text}</ThemedText>
+              <ThemedText style={styles.memoTimestamp}>
+                {memo.timestamp.toLocaleTimeString()}
+              </ThemedText>
+            </ThemedView>
+          ))
+        )}
+      </ScrollView>
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: {
+    flex: 1,
+    paddingTop: Platform.OS === 'ios' ? 60 : 40,
   },
-  stepContainer: {
-    gap: 8,
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 16,
+  },
+  loadingText: {
+    fontSize: 16,
+  },
+  header: {
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+    gap: 16,
+  },
+  title: {
     marginBottom: 8,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  recordButton: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: '#0a7ea4',
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+  },
+  recordButtonActive: {
+    backgroundColor: '#d32f2f',
+  },
+  recordButtonInner: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 60,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'transparent',
+  },
+  recordButtonText: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: 'bold',
+  },
+  recordingIndicator: {
+    fontSize: 16,
+    fontStyle: 'italic',
+    opacity: 0.7,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 16,
+    paddingBottom: 32,
+    gap: 12,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 60,
+    paddingHorizontal: 32,
+  },
+  emptyText: {
+    textAlign: 'center',
+    fontSize: 16,
+    opacity: 0.6,
+    lineHeight: 24,
+  },
+  memoCard: {
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 8,
+    backgroundColor: 'rgba(10, 126, 164, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(10, 126, 164, 0.2)',
+  },
+  memoText: {
+    fontSize: 16,
+    lineHeight: 24,
+    marginBottom: 8,
+  },
+  memoTimestamp: {
+    fontSize: 12,
+    opacity: 0.6,
   },
 });
